@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sticky Story Board — TrackGuard</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:'Segoe UI',system-ui,Arial,sans-serif;background:#2b3a4a}
+  header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;background:#22303f;color:#fff}
+  header h1{font-size:19px;margin:0 12px 0 0}
+  header h1 small{display:block;font-size:11px;color:#9fc6e8;font-weight:400}
+  button{cursor:pointer;border:0;border-radius:8px;padding:8px 13px;font-size:14px;background:#337ab7;color:#fff}
+  button:hover{filter:brightness(1.12)}
+  button.ghost{background:#3d556e}
+  button.warn{background:#c0392b}
+  button:disabled{opacity:.55;cursor:wait}
+  #syncStatus{font-size:13px;color:#bfe3c0;margin-left:4px}
+  #syncStatus.err{color:#ffb3a7}
+  input[type=text],input[type=password],input[type=url]{padding:8px 10px;border-radius:8px;border:1px solid #5b7a99;background:#172635;color:#eaf4ff;font-size:14px}
+  #settingsPanel{display:none;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 14px;background:#172635;color:#cfe6ff;font-size:13px}
+  #settingsPanel.open{display:flex}
+  #settingsPanel label{color:#9fc6e8}
+  #boardWrap{height:calc(100vh - 58px);overflow:auto;background:radial-gradient(circle at 25% 25%,#8a6a4a,#6e5439 60%,#5a4430)}
+  body.embed #boardWrap{height:calc(100vh - 58px)}
+  #boardInner{position:relative;width:2600px;height:1500px;background-image:radial-gradient(rgba(0,0,0,.14) 1.6px,transparent 1.7px),radial-gradient(rgba(255,255,255,.05) 1.6px,transparent 1.7px);background-size:26px 26px,26px 26px;background-position:0 0,13px 13px}
+  #boardHint{position:absolute;left:18px;top:14px;color:#e8d9bf;font-size:14px;text-shadow:0 1px 2px rgba(0,0,0,.5);pointer-events:none;max-width:520px;line-height:1.5}
+  .note{position:absolute;width:232px;border-radius:4px 4px 10px 10px;box-shadow:0 10px 22px rgba(0,0,0,.45);color:#233140}
+  .note:before{content:"";position:absolute;top:-11px;left:50%;transform:translateX(-50%) rotate(-2deg);width:64px;height:20px;background:rgba(255,245,180,.75);border-left:1px dashed rgba(0,0,0,.15);border-right:1px dashed rgba(0,0,0,.15);z-index:3}
+  .note-head{display:flex;align-items:center;gap:4px;padding:7px 8px 2px;cursor:grab;user-select:none;touch-action:none}
+  .note-head:active{cursor:grabbing}
+  .note-head .grip{color:rgba(0,0,0,.4);font-size:13px;margin-right:auto}
+  .iconbtn{padding:2px 6px;font-size:13px;background:rgba(255,255,255,.55);color:#233140;border-radius:6px}
+  .iconbtn:hover{background:rgba(255,255,255,.85)}
+  .note textarea{width:100%;border:0;background:transparent;resize:vertical;min-height:64px;font-size:14px;font-family:inherit;padding:4px 10px 6px;outline:none;color:#233140}
+  .note textarea::placeholder{color:rgba(35,49,64,.45)}
+  .preview{margin:0 8px 6px;border-radius:6px;overflow:hidden;background:rgba(255,255,255,.5)}
+  .preview img{display:block;width:100%;max-height:170px;object-fit:cover;cursor:zoom-in}
+  .preview audio{width:100%;display:block}
+  .note-foot{display:flex;gap:5px;flex-wrap:wrap;padding:0 8px 9px}
+  .note-foot button{padding:5px 9px;font-size:12.5px;background:rgba(35,49,64,.82)}
+  .note-foot button.rec{background:#c0392b}
+  .overlay{position:fixed;inset:0;background:rgba(10,18,28,.72);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+  .overlay.open{display:flex}
+  .modal{background:#fff;border-radius:14px;padding:16px;max-width:96vw;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+  .modal h3{margin:0 0 10px}
+  #drawCanvas{border:2px solid #c9d6e2;border-radius:8px;background:#fff;touch-action:none;max-width:100%}
+  .swatch{width:26px;height:26px;border-radius:50%;padding:0;border:2px solid #fff;box-shadow:0 0 0 1px #9fb3c8}
+  .swatch.on{box-shadow:0 0 0 3px #22303f}
+  #lightboxImg{max-width:92vw;max-height:86vh;border-radius:10px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+  kbd{background:#33475e;border-radius:4px;padding:1px 6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>📌 Sticky Story Board<small>write · images · drawings · voice — syncs with the mobile dashboard</small></h1>
+  <button id="addBtn">➕ Add sticky</button>
+  <button id="addImgBtn" class="ghost">🖼️ Add image</button>
+  <button id="syncBtn">☁️ Sync now</button>
+  <button id="settingsBtn" class="ghost">⚙️ Sync settings</button>
+  <span id="syncStatus">● Local only — connect to sync</span>
+</header>
+
+<div id="settingsPanel">
+  <label>Server URL</label>
+  <input type="url" id="serverUrl" size="26" placeholder="http://192.168.0.100:8000">
+  <label>User</label>
+  <input type="text" id="userEmail" size="24" value="owner@storyboard.local">
+  <label>Password</label>
+  <input type="password" id="userPass" size="18" value="TheoBoard2026!">
+  <button id="connectBtn">🔗 Connect &amp; sync</button>
+  <button id="disconnectBtn" class="ghost">Disconnect</button>
+  <span id="tokenInfo"></span>
+  <span>One default user for desktop + mobile. Same login = same board everywhere.</span>
+</div>
+
+<div id="boardWrap">
+  <div id="boardInner">
+    <div id="boardHint">📌 Drag stickies around the board.<br>Drop/paste an image anywhere to pin it · ✏️ draws on a sticky · 🎙️ records a voice note on it.<br>Connect in <b>⚙️ Sync settings</b> and the same board appears in the mobile dashboard (Story board).</div>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*" style="display:none">
+
+<div class="overlay" id="drawOverlay">
+  <div class="modal">
+    <h3>✏️ Draw on sticky</h3>
+    <canvas id="drawCanvas" width="760" height="440"></canvas>
+    <div class="row" id="palette"></div>
+    <div class="row">
+      <label>Brush <input type="range" id="brushSize" min="2" max="30" value="6"></label>
+      <button id="eraserBtn" class="ghost">🧽 Eraser</button>
+      <button id="clearDrawBtn" class="ghost">Clear</button>
+      <span style="flex:1"></span>
+      <button id="cancelDrawBtn" class="ghost">Cancel</button>
+      <button id="saveDrawBtn">Save drawing</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="lightbox"><img id="lightboxImg" alt="preview"></div>
+
+<script>
+"use strict";
+var LS_NOTES="sticky_storyboard_notes_v1", LS_SET="sticky_storyboard_settings_v1", LS_DEL="sticky_storyboard_deleted_v1";
+var PALETTE=["#fff3a6","#ffd6e7","#c8f7dc","#c9e7ff","#ffe3b3","#e6d7ff"];
+var PEN_COLORS=["#22303f","#337ab7","#c0392b","#1e7d46","#e67e22","#7d3c98"];
+var $=function(id){return document.getElementById(id)};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function uid(){return "k"+Date.now().toString(36)+Math.random().toString(36).slice(2,9)}
+var isServedSamesite = location.protocol==="http:"||location.protocol==="https:";
+if(new URLSearchParams(location.search).has("embed")) document.body.classList.add("embed");
+
+var settings={server:"",token:""};
+try{settings=Object.assign(settings,JSON.parse(localStorage.getItem(LS_SET)||"{}"))}catch(e){}
+var notes=[], deleted=[];
+try{notes=JSON.parse(localStorage.getItem(LS_NOTES)||"[]")}catch(e){notes=[]}
+try{deleted=JSON.parse(localStorage.getItem(LS_DEL)||"[]")}catch(e){deleted=[]}
+
+function apiBase(){
+  var b=(settings.server||"").replace(/\/+$/,"");
+  if(b) return b;
+  return isServedSamesite ? location.origin : "";
+}
+function saveLocal(){
+  localStorage.setItem(LS_NOTES,JSON.stringify(notes));
+  localStorage.setItem(LS_DEL,JSON.stringify(deleted));
+  localStorage.setItem(LS_SET,JSON.stringify({server:settings.server,token:settings.token}));
+}
+function setStatus(txt,err){var el=$("syncStatus");el.textContent=txt;el.className=err?"err":""}
+function fetchOpts(body){
+  var o={method:body?"POST":"GET",headers:{"Content-Type":"application/json"},credentials:isServedSamesite?"include":"omit"};
+  if(settings.token) o.headers["X-Auth-Token"]=settings.token;
+  if(body) o.body=JSON.stringify(body);
+  return o;
+}
+
+/* ---------- rendering ---------- */
+var board=$("boardInner");
+function noteImgSrc(n){return n.image_data||n.image_url||""}
+function drawImgSrc(n){return n.drawing_data||n.drawing_url||""}
+function audioSrc(n){return n.audio_data||n.audio_url||""}
+function render(){
+  board.querySelectorAll(".note").forEach(function(el){el.remove()});
+  notes.forEach(function(n){ board.appendChild(noteEl(n)); });
+  saveLocal();
+}
+function noteEl(n){
+  var el=document.createElement("div"); el.className="note"; el.dataset.key=n.client_key;
+  el.style.left=n.x+"px"; el.style.top=n.y+"px"; el.style.background=n.color||PALETTE[0]; el.style.zIndex=n.z||1;
+  var head=document.createElement("div"); head.className="note-head";
+  head.innerHTML='<span class="grip">⠿ drag</span>';
+  var colorBtn=document.createElement("button"); colorBtn.className="iconbtn"; colorBtn.title="Change colour"; colorBtn.textContent="🎨";
+  colorBtn.onclick=function(ev){ev.stopPropagation();cycleColor(n)};
+  var delBtn=document.createElement("button"); delBtn.className="iconbtn"; delBtn.title="Delete sticky"; delBtn.textContent="✕";
+  delBtn.onclick=function(ev){ev.stopPropagation();deleteNote(n)};
+  head.appendChild(colorBtn); head.appendChild(delBtn); el.appendChild(head);
+  makeDraggable(el,head,n);
+
+  var ta=document.createElement("textarea"); ta.placeholder="Write on this sticky…"; ta.value=n.text||"";
+  ta.addEventListener("input",function(){n.text=ta.value;saveLocal();scheduleSync()});
+  el.appendChild(ta);
+
+  var isrc=noteImgSrc(n);
+  if(isrc){
+    var pv=document.createElement("div"); pv.className="preview";
+    var im=document.createElement("img"); im.src=isrc; im.alt="sticky image"; im.title="Click to enlarge";
+    im.onclick=function(){openLightbox(isrc)};
+    pv.appendChild(im); el.appendChild(pv);
+  }
+  var dsrc=drawImgSrc(n);
+  if(dsrc){
+    var pv2=document.createElement("div"); pv2.className="preview";
+    var im2=document.createElement("img"); im2.src=dsrc; im2.alt="drawing"; im2.title="Click to enlarge";
+    im2.onclick=function(){openLightbox(dsrc)};
+    pv2.appendChild(im2); el.appendChild(pv2);
+  }
+  if(audioSrc(n)){
+    var pv3=document.createElement("div"); pv3.className="preview";
+    var au=document.createElement("audio"); au.controls=true; au.src=audioSrc(n);
+    pv3.appendChild(au); el.appendChild(pv3);
+  }
+
+  var foot=document.createElement("div"); foot.className="note-foot";
+  foot.innerHTML=
+    '<button data-a="image">🖼️ Image</button>'+
+    '<button data-a="draw">✏️ Draw</button>'+
+    '<button data-a="voice">🎙️ Voice</button>';
+  foot.querySelectorAll("button").forEach(function(b){
+    b.onclick=function(){ 
+      if(b.dataset.a==="image") pickImageFor(n);
+      else if(b.dataset.a==="draw") openDrawing(n);
+      else toggleVoice(n,b);
+    };
+  });
+  el.appendChild(foot);
+  return el;
+}
+function cycleColor(n){
+  var i=PALETTE.indexOf(n.color); n.color=PALETTE[(i+1)%PALETTE.length]; render(); scheduleSync();
+}
+function deleteNote(n){
+  notes=notes.filter(function(x){return x.client_key!==n.client_key});
+  deleted.push(n.client_key); render(); scheduleSync();
+}
+function addNote(extra){
+  var x=60+((notes.length*36)%900), y=70+((notes.length*44)%520);
+  var n=Object.assign({client_key:uid(),x:x,y:y,color:PALETTE[notes.length%PALETTE.length],text:"",
+    image_media_id:null,drawing_media_id:null,audio_media_id:null,image_url:null,drawing_url:null,audio_url:null,
+    image_data:null,drawing_data:null,audio_data:null,audio_mime:null,z:notes.length+2},extra||{});
+  if(extra&&extra.x!=null){n.x=extra.x;n.y=extra.y}
+  notes.push(n); render(); scheduleSync();
+  setTimeout(function(){
+    var ta=document.querySelector('.note[data-key="'+n.client_key+'"] textarea');
+    if(ta) ta.focus();
+  },30);
+  return n;
+}
+/* ---------- dragging ---------- */
+function makeDraggable(el,handle,n){
+  handle.addEventListener("pointerdown",function(ev){
+    if(ev.target.closest("button")) return;
+    el.style.zIndex=50; n.z=50;
+    var rect=board.getBoundingClientRect();
+    var ox=ev.clientX-rect.left+board.scrollLeft===undefined?0:ev.clientX-(el.getBoundingClientRect().left);
+    var oy=ev.clientY-el.getBoundingClientRect().top;
+    function move(e2){
+      var r=board.getBoundingClientRect();
+      n.x=Math.max(4,Math.round(e2.clientX-ox-r.left+board.parentElement.scrollLeft));
+      n.y=Math.max(4,Math.round(e2.clientY-oy-r.top+board.parentElement.scrollTop));
+      el.style.left=n.x+"px"; el.style.top=n.y+"px";
+    }
+    function up(){
+      document.removeEventListener("pointermove",move); document.removeEventListener("pointerup",up);
+      saveLocal(); scheduleSync();
+    }
+    document.addEventListener("pointermove",move); document.addEventListener("pointerup",up);
+  });
+}
+/* ---------- images ---------- */
+var pendingImageNote=null;
+function pickImageFor(n){pendingImageNote=n;$("fileInput").click()}
+$("addImgBtn").onclick=function(){pendingImageNote="__new__";$("fileInput").click()};
+$("fileInput").onchange=function(){
+  var f=this.files&&this.files[0]; this.value=""; if(!f) return;
+  readFileAsData(f,function(data){
+    if(pendingImageNote==="__new__"){ addNote({image_data:data}); }
+    else if(pendingImageNote){ pendingImageNote.image_data=data; pendingImageNote.image_media_id=null; pendingImageNote.image_url=null; render(); scheduleSync(); }
+    pendingImageNote=null;
+  });
+};
+function readFileAsData(f,cb){var r=new FileReader();r.onload=function(){cb(r.result)};r.readAsDataURL(f)}
+$("boardInner").addEventListener("dragover",function(e){e.preventDefault()});
+$("boardInner").addEventListener("drop",function(e){
+  e.preventDefault();
+  var f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0]; if(!f) return;
+  var r=board.getBoundingClientRect(), wrap=$("boardWrap");
+  var x=Math.round(e.clientX-r.left+wrap.scrollLeft), y=Math.round(e.clientY-r.top+wrap.scrollTop);
+  readFileAsData(f,function(data){addNote({image_data:data,x:x,y:y})});
+});
+document.addEventListener("paste",function(e){
+  var items=(e.clipboardData||{}).items||[];
+  for(var i=0;i<items.length;i++){
+    if(items[i].type.indexOf("image")===0){
+      (function(it){it.getAsFile()&&readFileAsData(it.getAsFile(),function(d){addNote({image_data:d})})})(items[i]);
+      break;
+    }
+  }
+});
+function openLightbox(src){$("lightboxImg").src=src;$("lightbox").classList.add("open")}
+$("lightbox").onclick=function(){$("lightbox").classList.remove("open")};
+
+/* ---------- drawing ---------- */
+var drawNote=null, penColor=PEN_COLORS[0], erasing=false, drawing=false, lastPt=null;
+var dctx=$("drawCanvas").getContext("2d");
+function buildPalette(){
+  var pal=$("palette"); pal.innerHTML="";
+  PEN_COLORS.forEach(function(c){
+    var b=document.createElement("button"); b.className="swatch"+(c===penColor?" on":""); b.style.background=c;
+    b.onclick=function(){penColor=c;erasing=false;$("eraserBtn").textContent="🧽 Eraser";buildPalette()};
+    pal.appendChild(b);
+  });
+}
+buildPalette();
+$("eraserBtn").onclick=function(){erasing=!erasing;this.textContent=erasing?"🖊️ Pen":"🧽 Eraser"};
+$("clearDrawBtn").onclick=function(){dctx.clearRect(0,0,760,440)};
+function openDrawing(n){
+  drawNote=n; erasing=false;
+  dctx.clearRect(0,0,760,440); dctx.lineCap="round"; dctx.lineJoin="round";
+  var existing=n.drawing_data;
+  $("drawOverlay").classList.add("open");
+  if(existing){
+    var im=new Image(); im.onload=function(){dctx.drawImage(im,0,0,760,440)}; im.src=existing;
+  }
+}
+$("cancelDrawBtn").onclick=function(){$("drawOverlay").classList.remove("open")};
+$("saveDrawBtn").onclick=function(){
+  if(drawNote){
+    drawNote.drawing_data=$("drawCanvas").toDataURL("image/png");
+    drawNote.drawing_media_id=null; drawNote.drawing_url=null;
+    render(); scheduleSync();
+  }
+  $("drawOverlay").classList.remove("open");
+};
+(function(){
+  var cv=$("drawCanvas");
+  function pos(e){var r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*760/r.width,y:(e.clientY-r.top)*440/r.height}}
+  cv.addEventListener("pointerdown",function(e){drawing=true;lastPt=pos(e);cv.setPointerCapture(e.pointerId)});
+  cv.addEventListener("pointermove",function(e){
+    if(!drawing) return; var p=pos(e);
+    dctx.globalCompositeOperation=erasing?"destination-out":"source-over";
+    dctx.strokeStyle=penColor; dctx.lineWidth=erasing?26:parseInt($("brushSize").value,10);
+    dctx.beginPath(); dctx.moveTo(lastPt.x,lastPt.y); dctx.lineTo(p.x,p.y); dctx.stroke();
+    lastPt=p;
+  });
+  ["pointerup","pointercancel"].forEach(function(t){cv.addEventListener(t,function(){drawing=false})});
+})();
+
+/* ---------- voice notes ---------- */
+var recorder=null, recChunks=[], voiceNote=null, recTimer=null, recBtn=null;
+function toggleVoice(n,btn){
+  if(recorder&&voiceNote===n){ stopVoice(); return; }
+  if(recorder) stopVoice();
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||typeof MediaRecorder==="undefined"){
+    alert("Voice recording needs microphone permission in a secure (https or localhost) browser context."); return;
+  }
+  navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+    recorder=new MediaRecorder(stream); recChunks=[]; voiceNote=n; recBtn=btn;
+    var t0=Date.now();
+    btn.textContent="⏹ Stop (0:00)"; btn.classList.add("rec");
+    recTimer=setInterval(function(){var s=Math.floor((Date.now()-t0)/1000);btn.textContent="⏹ Stop ("+Math.floor(s/60)+":"+("0"+(s%60)).slice(-2)+")"},250);
+    recorder.ondataavailable=function(e){if(e.data&&e.data.size)recChunks.push(e.data)};
+    recorder.onstop=function(){
+      clearInterval(recTimer); stream.getTracks().forEach(function(t){t.stop()});
+      var blob=new Blob(recChunks,{type:recorder.mimeType||"audio/webm"});
+      var r=new FileReader();
+      r.onload=function(){ n.audio_data=r.result; n.audio_mime=blob.type; n.audio_media_id=null; n.audio_url=null; render(); scheduleSync(); };
+      r.readAsDataURL(blob);
+      recorder=null; voiceNote=null; recBtn=null;
+    };
+    recorder.start();
+  }).catch(function(){alert("Microphone permission denied — allow mic access for this app to record voice notes.")});
+}
+function stopVoice(){ if(recorder&&recorder.state!=="inactive") recorder.stop(); }
+
+/* ---------- sync with the mobile/server app ---------- */
+var syncTimer=null, syncBusy=false;
+function scheduleSync(){ clearTimeout(syncTimer); syncTimer=setTimeout(function(){syncNow()},900); }
+function absUrl(u){ if(!u) return u; return u.indexOf("http")==0?u:(apiBase()+u); }
+function dataUrlParts(d){
+  var m=/^data:([^,]+),([\s\S]*)$/.exec(d||"");
+  if(!m) return null;
+  var mime=m[1].split(";")[0]||"application/octet-stream";
+  return {mime:mime,b64:m[2]};
+}
+function uploadData(dataUrl,kind,filename){
+  var parts=dataUrlParts(dataUrl); if(!parts) return Promise.resolve(null);
+  return fetch(apiBase()+"/api/media/upload",fetchOpts({kind:kind,filename:filename,mime:parts.mime,data_b64:parts.b64}))
+    .then(function(r){return r.json()}).then(function(j){return j.media_id||null});
+}
+function syncNow(){
+  var base=apiBase();
+  if(!base){setStatus("● Local only — set Server URL in ⚙️ Sync settings",true);return Promise.resolve()}
+  if(syncBusy) return Promise.resolve();
+  syncBusy=true; setStatus("● Syncing…");
+  var chain=Promise.resolve();
+  function queueUpload(n,dataField,idField,urlField,kind,fname){
+    chain=chain.then(function(){
+      return uploadData(n[dataField],kind,fname).then(function(id){
+        if(id){ n[idField]=id; n[dataField]=null; n[urlField]=null; }
+      });
+    });
+  }
+  notes.forEach(function(n){
+    if(n.image_data) queueUpload(n,"image_data","image_media_id","image_url","photo","sticky-image.png");
+    if(n.drawing_data) queueUpload(n,"drawing_data","drawing_media_id","drawing_url","photo","sticky-drawing.png");
+    if(n.audio_data) queueUpload(n,"audio_data","audio_media_id","audio_url","audio","voice-note.webm");
+  });
+  return chain.then(function(){
+    var payload={deleted:deleted.slice(),notes:notes.map(function(n){
+      return {client_key:n.client_key,x:n.x,y:n.y,color:n.color,text:n.text,
+        image_media_id:n.image_media_id,drawing_media_id:n.drawing_media_id,audio_media_id:n.audio_media_id};
+    })};
+    return fetch(base+"/api/storyboard",fetchOpts(payload));
+  }).then(function(r){
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return r.json();
+  }).then(function(j){
+    var serverNotes=(j.notes||[]).map(function(sn){
+      sn.image_url=absUrl(sn.image_url); sn.drawing_url=absUrl(sn.drawing_url); sn.audio_url=absUrl(sn.audio_url);
+      var local=null; notes.forEach(function(ln){if(ln.client_key===sn.client_key)local=ln});
+      sn.image_data=(local&&local.image_data&&!sn.image_media_id)?local.image_data:null;
+      sn.drawing_data=(local&&local.drawing_data&&!sn.drawing_media_id)?local.drawing_data:null;
+      sn.audio_data=(local&&local.audio_data&&!sn.audio_media_id)?local.audio_data:null;
+      if(local&&local.audio_data&&!sn.audio_media_id) sn.audio_mime=local.audio_mime;
+      return sn;
+    });
+    // keep any note created locally while sync was in flight
+    var serverKeys={}; serverNotes.forEach(function(sn){serverKeys[sn.client_key]=1});
+    var fresh=notes.filter(function(n){return !serverKeys[n.client_key] && !deleted.includes(n.client_key)});
+    notes=serverNotes.concat(fresh);
+    deleted=[];
+    render();
+    var d=new Date();
+    setStatus("● Synced ✓ "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2)+":"+("0"+d.getSeconds()).slice(-2));
+  }).catch(function(e){
+    setStatus("● Sync failed ("+e.message+") — saved locally",true);
+  }).then(function(){syncBusy=false;saveLocal()});
+}
+function connect(){
+  var base=apiBase();
+  if(!base){alert("Enter the Server URL first (e.g. http://192.168.0.100:8000) — or open this page from the server itself.");return}
+  settings.server=$("serverUrl").value.trim();
+  var email=$("userEmail").value.trim(), pass=$("userPass").value;
+  setStatus("● Connecting…");
+  var sameOrigin = isServedSamesite && base===location.origin;
+  fetch(base+"/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},credentials:sameOrigin?"include":"omit",
+    body:JSON.stringify({email:email,pass:pass,want_token:true})})
+   .then(function(r){return r.json()})
+   .then(function(j){
+     if(!(j.data===1||j.data===2||j.data===5)){setStatus("● Login failed (code "+j.data+") — check user/password",true);return}
+     if(j.api_token){settings.token=j.api_token}
+     saveLocal(); refreshTokenInfo();
+     setStatus("● Connected as "+email+" — syncing…");
+     syncNow();
+   }).catch(function(e){setStatus("● Cannot reach server at "+base+" ("+e.message+")",true)});
+}
+function refreshTokenInfo(){
+  $("tokenInfo").textContent=settings.token?("sync token: "+settings.token.slice(0,8)+"… ✓"):"not connected";
+}
+$("connectBtn").onclick=connect;
+$("disconnectBtn").onclick=function(){settings.token="";saveLocal();refreshTokenInfo();setStatus("● Local only — disconnected")};
+$("syncBtn").onclick=function(){syncNow()};
+$("settingsBtn").onclick=function(){$("settingsPanel").classList.toggle("open")};
+$("addBtn").onclick=function(){addNote()};
+
+/* ---------- init ---------- */
+$("serverUrl").value=settings.server||(isServedSamesite?location.origin:"");
+refreshTokenInfo();
+render();
+if(settings.token||isServedSamesite){ syncNow(); }
+</script>
+</body>
+</html>
